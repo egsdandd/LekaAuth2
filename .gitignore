@@ -39,3 +39,6 @@ README.pdf
 
 # Claude local folder
 .claude/
+
+# Added by ggshield
+.cache_ggshield

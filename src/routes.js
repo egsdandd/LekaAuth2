@@ -34,6 +34,14 @@ function registerRoutes(app, passport, config, handlers, ensureAuthenticated) {
         app.get('/auth/google', (req, res) => res.redirect('/?error=google_not_configured'));
     }
 
+    if (config.bankIdMockEnabled) {
+        app.get('/auth/bankid/mock/start', handlers.startBankIdMock);
+        app.get('/auth/bankid/mock/collect/:orderRef', handlers.collectBankIdMock);
+        app.get('/auth/bankid/mock/complete/:orderRef', handlers.completeBankIdMock);
+    } else {
+        app.get('/auth/bankid/mock/start', (req, res) => res.redirect('/?error=bankid_mock_disabled'));
+    }
+
     app.get('/dashboard', ensureAuthenticated, handlers.handleDashboard);
     app.get('/logout', handlers.handleLogout);
 }

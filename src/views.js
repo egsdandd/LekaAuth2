@@ -11,6 +11,10 @@ function getProviderLabel(user) {
         return 'Google';
     }
 
+    if (user.provider === 'bankid-mock') {
+        return 'BankID (Mock)';
+    }
+
     return user.provider;
 }
 
@@ -31,7 +35,9 @@ function getLoginErrorMessage(errorCode) {
         invalid_state: 'Inloggningen stoppades av säkerhetsskäl (ogiltig state). Försök igen.',
         google_not_configured: 'Google-inloggning är inte konfigurerad än i .env.',
         gitlab_auth_failed: 'GitLab-inloggningen misslyckades. Kontrollera callback-URL och klientuppgifter.',
-        google_auth_failed: 'Google-inloggningen misslyckades. Kontrollera callback-URL och klientuppgifter.'
+        google_auth_failed: 'Google-inloggningen misslyckades. Kontrollera callback-URL och klientuppgifter.',
+        bankid_mock_disabled: 'BankID-mock är avstängd. Sätt BANKID_MOCK_ENABLED=true i .env för att aktivera den.',
+        bankid_mock_invalid_order: 'BankID-mockordern är ogiltig eller inte klar ännu. Försök igen.'
     };
 
     return errorMessages[errorCode] || null;
@@ -68,12 +74,17 @@ function renderLoginButtonSection(config) {
         ? '<a href="/auth/google"><button style="padding: 10px 20px; cursor: pointer; font-size: 16px;">Logga in med Google</button></a>'
         : '<button disabled style="padding: 10px 20px; font-size: 16px; opacity: 0.6;">Google ej konfigurerad</button>';
 
+    const bankIdButton = config.bankIdMockEnabled
+        ? '<a href="/auth/bankid/mock/start"><button style="padding: 10px 20px; cursor: pointer; font-size: 16px;">Logga in med BankID (Mock)</button></a>'
+        : '<button disabled style="padding: 10px 20px; font-size: 16px; opacity: 0.6;">BankID mock av</button>';
+
     return `
     <div style="display: flex; gap: 12px;">
       <a href="/auth/gitlab">
         <button style="padding: 10px 20px; cursor: pointer; font-size: 16px;">Logga in med GitLab</button>
       </a>
       ${googleButton}
+            ${bankIdButton}
     </div>
   `;
 }
@@ -95,6 +106,11 @@ function renderDevDebugSection(config) {
         <li>NODE_ENV: ${process.env.NODE_ENV || 'inte satt'}</li>
         <li>GitLab aktiverad: ${Boolean(config.gitlab.clientId && config.gitlab.clientSecret && config.gitlab.siteUrl) ? 'ja' : 'nej'}</li>
         <li>Google aktiverad: ${config.googleAuthEnabled ? 'ja' : 'nej'}</li>
+        <li>BankID mock aktiverad: ${config.bankIdMockEnabled ? 'ja' : 'nej'}</li>
+        <li>BankID mock personnummer: ${config.bankIdMockUser.personalNumber}</li>
+        <li>BankID mock förnamn: ${config.bankIdMockUser.givenName}</li>
+        <li>BankID mock efternamn: ${config.bankIdMockUser.surname}</li>
+        <li>BankID mock visningsnamn: ${config.bankIdMockUser.name}</li>
         <li>Session-cookie: ${config.session.cookieName}</li>
       </ul>
       ${warningText}
@@ -142,9 +158,44 @@ function renderDashboardPage({ friendlyName, providerName, data, errorMessage })
   `;
 }
 
+function renderBankIdMockPage(order) {
+    return `
+        <h1 style="font-family: sans-serif;">BankID Mock</h1>
+        <p style="font-family: sans-serif;">Startar mockad BankID-inloggning. Detta tar cirka 5 sekunder.</p>
+        <p style="font-family: sans-serif; color: gray;">orderRef: ${order.orderRef}</p>
+        <p style="font-family: sans-serif; color: gray;">autoStartToken: ${order.autoStartToken}</p>
+        <p id="status" style="font-family: sans-serif;">Status: väntar på legitimering...</p>
+        <a href="/"><button style="padding: 10px 20px; cursor: pointer; font-size: 16px;">Avbryt</button></a>
+
+        <script>
+            (function poll() {
+                fetch('/auth/bankid/mock/collect/${order.orderRef}')
+                    .then(function (res) { return res.json(); })
+                    .then(function (data) {
+                        if (data.status === 'complete') {
+                            var statusNode = document.getElementById('status');
+                            statusNode.textContent = 'Status: klar. Loggar in...';
+                            window.location.href = '/auth/bankid/mock/complete/${order.orderRef}';
+                            return;
+                        }
+
+                        var statusNode = document.getElementById('status');
+                        statusNode.textContent = 'Status: väntar på legitimering...';
+                        setTimeout(poll, 1200);
+                    })
+                    .catch(function () {
+                        var statusNode = document.getElementById('status');
+                        statusNode.textContent = 'Status: fel i mock-flödet. Testa igen.';
+                    });
+            })();
+        </script>
+    `;
+}
+
 module.exports = {
     getProviderLabel,
     getFriendlyUserName,
     renderLoginPage,
-    renderDashboardPage
+    renderDashboardPage,
+    renderBankIdMockPage
 };

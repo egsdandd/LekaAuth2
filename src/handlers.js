@@ -1,6 +1,11 @@
 const axios = require('axios');
+const { createBankIdMockService } = require('./bankidMock');
 
 function createHandlers(config, views) {
+    const bankIdMock = createBankIdMockService({
+        completionData: config.bankIdMockUser
+    });
+
     function handleHome(req, res) {
         if (req.isAuthenticated()) {
             return res.redirect('/dashboard');
@@ -46,11 +51,80 @@ function createHandlers(config, views) {
         });
     }
 
+    function startBankIdMock(req, res) {
+        if (!config.bankIdMockEnabled) {
+            return res.redirect('/?error=bankid_mock_disabled');
+        }
+
+        const order = bankIdMock.createOrder();
+        return res.send(views.renderBankIdMockPage(order));
+    }
+
+    function collectBankIdMock(req, res) {
+        if (!config.bankIdMockEnabled) {
+            return res.status(404).json({
+                status: 'failed',
+                hintCode: 'mock_disabled'
+            });
+        }
+
+        const order = bankIdMock.collectOrder(req.params.orderRef);
+        if (!order) {
+            return res.status(404).json({
+                status: 'failed',
+                hintCode: 'invalid_order_ref'
+            });
+        }
+
+        if (order.status === 'complete') {
+            return res.json({
+                status: 'complete',
+                completionData: order.completionData
+            });
+        }
+
+        return res.json({
+            status: 'pending',
+            hintCode: 'outstanding_transaction'
+        });
+    }
+
+    function completeBankIdMock(req, res, next) {
+        const order = bankIdMock.collectOrder(req.params.orderRef);
+        if (!order || order.status !== 'complete') {
+            return res.redirect('/?error=bankid_mock_invalid_order');
+        }
+
+        const user = {
+            provider: 'bankid-mock',
+            providerId: order.completionData.personalNumber,
+            email: null,
+            displayName: order.completionData.name,
+            username: order.completionData.personalNumber,
+            raw: {
+                ...order.completionData,
+                orderRef: order.orderRef
+            }
+        };
+
+        return req.login(user, (err) => {
+            if (err) {
+                return next(err);
+            }
+
+            bankIdMock.deleteOrder(order.orderRef);
+            return res.redirect('/dashboard');
+        });
+    }
+
     return {
         handleHome,
         completeAuth,
         handleDashboard,
-        handleLogout
+        handleLogout,
+        startBankIdMock,
+        collectBankIdMock,
+        completeBankIdMock
     };
 }
 
